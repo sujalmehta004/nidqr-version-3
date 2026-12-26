@@ -67,7 +67,7 @@ const TOKEN_ONLY_ACTIONS = new Set([
 const TRACKED_FIELDS = [
   'ninEn', 'ninNp', 'givenEn', 'givenNp', 'surnameEn', 'surnameNp',
   'dobEn', 'dobNp', 'nationality', 'citDate', 'status', 'cardDesign',
-  'addressEn', 'addressNp', 'baseUrl', 'token', 'mobile',
+  'addressEn', 'addressNp', 'baseUrl', 'token', 'mobile', 'dateOfIssue', 'abedanNumber',
 ];
 
 // ─── HELPERS ────────────────────────────────────────────────────────────────
@@ -98,6 +98,8 @@ function diffFields(existingPerson, data) {
 
 const FIELD_FRIENDLY_NAMES = {
   mobile: 'Mobile Number',
+  dateOfIssue: 'Date of Issue',
+  abedanNumber: 'Abedan Number',
   addressEn: 'Address (EN)',
   addressNp: 'Address (NP)',
   givenEn: 'Given Name (EN)',
