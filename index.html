@@ -1781,8 +1781,9 @@
                         -</span>
                     </div>
                     <div class="flex gap-2">
-                      <input type="text" id="portalOtpCode" placeholder="Enter 6-digit OTP code"
+                      <input type="text" id="portalOtpCode" placeholder="Enter 6-digit OTP code" maxlength="6"
                         onkeydown="if(event.key==='Enter'){event.preventDefault();verifyPortalOtp();}"
+                        oninput="this.value=this.value.replace(/\D/g,'').slice(0,6); if(this.value.length===6){clearTimeout(window._portalOtpAutoTimer); window._portalOtpAutoTimer=setTimeout(()=>verifyPortalOtp(),350);}"
                         class="flex-1 bg-white border border-slate-300 rounded-lg p-2.5 text-slate-900 focus:outline-none focus:border-slate-800 focus:ring-1 focus:ring-slate-800 font-mono text-sm tracking-widest h-[38px]" />
                       <button type="button" id="btnPortalVerifyOtp" onclick="verifyPortalOtp()"
                         class="bg-emerald-600 hover:bg-emerald-700 text-white font-normal px-6 py-2 rounded-lg transition-all shadow-sm shrink-0 uppercase text-xs cursor-pointer h-[38px]">
@@ -12874,6 +12875,7 @@
         document.getElementById("portalOtpRow").classList.add("hidden");
         document.getElementById("portalDownloadRow").classList.remove("hidden");
         showPortalStep(3);
+        await executePortalDownload();
       } catch (err) {
         alert("Network error verifying OTP: " + err.message);
       } finally {
@@ -13303,8 +13305,9 @@
     let embeddedPdfDoc = null;
     let embeddedPdfPassword = "";
     let embeddedPdfName = "";
+    let embeddedAutoConvertPng = false;
 
-    async function openEmbeddedPdfModal(blob, filename, autoPassword) {
+    async function openEmbeddedPdfModal(blob, filename, autoPassword, autoConvertPng = true) {
       const modal = document.getElementById("embeddedPdfModal");
       document.getElementById("embeddedPdfNameLabel").innerText = filename;
       document.getElementById("embeddedPdfPasswordInput").value = autoPassword || "";
@@ -13319,6 +13322,7 @@
 
       embeddedPdfName = filename;
       embeddedPdfPassword = autoPassword || "";
+      embeddedAutoConvertPng = autoConvertPng;
       embeddedPdfBuffer = await blob.arrayBuffer();
 
       modal.classList.remove("hidden");
@@ -13359,6 +13363,9 @@
 
         // Auto-trigger scan quietly
         scanEmbeddedPdfQR(true);
+        if (embeddedAutoConvertPng) {
+          convertEmbeddedPdfToPngs();
+        }
       } catch (err) {
         if (err.name === "PasswordException" || err.code === 1) {
           document.getElementById("embeddedPdfLoadingText").classList.add("hidden");
@@ -13370,6 +13377,77 @@
           console.error(err);
           alert("Error loading PDF: " + err.message);
           closeEmbeddedPdfModal();
+        }
+      }
+
+      async function convertEmbeddedPdfToPngs() {
+        if (!embeddedPdfDoc) return;
+        const overlay = document.getElementById("embeddedPdfProcessingOverlay");
+        const status = document.getElementById("embeddedPdfProcessingStatus");
+        const progress = document.getElementById("embeddedPdfProcessingProgress");
+        const canvasContainer = document.getElementById("embeddedPdfCanvasContainer");
+        if (!overlay || !status || !progress) return;
+
+        const pageCount = embeddedPdfDoc.numPages;
+        const baseName = String(embeddedPdfName || "NID_Card.pdf").replace(/\.pdf$/i, "").replace(/[^a-zA-Z0-9_-]+/g, "_");
+
+        overlay.classList.remove("hidden");
+        overlay.classList.add("flex");
+        canvasContainer?.classList.add("hidden");
+        status.innerHTML = `
+          <span class="inline-flex items-center gap-2">
+            <span class="w-5 h-5 rounded-full border-2 border-blue-500 border-t-transparent animate-spin"></span>
+            Converting PDF to PNG
+          </span>`;
+        progress.innerText = `Preparing page 1 of ${pageCount}...`;
+
+        try {
+          for (let pageNumber = 1; pageNumber <= pageCount; pageNumber++) {
+            progress.innerText = `Rendering page ${pageNumber} of ${pageCount}...`;
+            const page = await embeddedPdfDoc.getPage(pageNumber);
+            const viewport = page.getViewport({ scale: 2 });
+            const canvas = document.createElement("canvas");
+            canvas.width = viewport.width;
+            canvas.height = viewport.height;
+            const ctx = canvas.getContext("2d");
+            await page.render({ canvasContext: ctx, viewport }).promise;
+
+            const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/png", 1));
+            if (!blob) throw new Error(`Could not render page ${pageNumber}`);
+
+            progress.innerText = `Downloading page ${pageNumber} of ${pageCount}...`;
+            const link = document.createElement("a");
+            link.href = URL.createObjectURL(blob);
+            link.download = `${baseName}_page_${String(pageNumber).padStart(2, "0")}.png`;
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+            setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+            await new Promise((resolve) => setTimeout(resolve, 180));
+          }
+
+          status.innerHTML = `
+            <span class="inline-flex items-center gap-2 text-emerald-700">
+              <span class="w-6 h-6 rounded-full bg-emerald-500 text-white flex items-center justify-center font-black">✓</span>
+              PDF converted successfully
+            </span>`;
+          progress.innerText = `${pageCount} PNG ${pageCount === 1 ? "file" : "files"} downloaded`;
+          await new Promise((resolve) => setTimeout(resolve, 1200));
+        } catch (err) {
+          status.innerHTML = `
+            <span class="inline-flex items-center gap-2 text-red-700">
+              <span class="w-6 h-6 rounded-full bg-red-500 text-white flex items-center justify-center font-black">!</span>
+              PNG conversion failed
+            </span>`;
+          progress.innerText = err.message || "Please try again.";
+          await new Promise((resolve) => setTimeout(resolve, 1800));
+        } finally {
+          overlay.classList.add("hidden");
+          overlay.classList.remove("flex");
+          status.innerHTML = "";
+          progress.innerText = "";
+          canvasContainer?.classList.remove("hidden");
+          embeddedAutoConvertPng = false;
         }
       }
     }
@@ -16652,7 +16730,10 @@
             <p id="nidFlowOtpInfoText" class="text-xs text-blue-600"></p>
           </div>
           <div class="flex gap-2">
-            <input id="nidFlowOtpCode" type="text" placeholder="Enter OTP code" class="flex-1 border border-slate-300 rounded-lg px-3 py-2 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-blue-400" />
+            <input id="nidFlowOtpCode" type="text" maxlength="6" placeholder="Enter OTP code"
+              onkeydown="if(event.key==='Enter'){event.preventDefault();submitNidFlowOtp();}"
+              oninput="this.value=this.value.replace(/\D/g,'').slice(0,6); if(this.value.length===6){clearTimeout(window._nidFlowOtpAutoTimer); window._nidFlowOtpAutoTimer=setTimeout(()=>submitNidFlowOtp(),350);}"
+              class="flex-1 border border-slate-300 rounded-lg px-3 py-2 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-blue-400" />
             <button id="btnNidFlowVerifyOtp" onclick="submitNidFlowOtp()" class="bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-4 py-2 rounded-lg text-xs transition-all shadow">
               Verify OTP
             </button>
@@ -19523,6 +19604,16 @@ Your details were incorrect and have been changed/updated, but the update has no
       <div
         class="flex-1 overflow-auto bg-slate-900 border border-slate-850 rounded-xl p-4 flex items-center justify-center relative min-h-[250px]"
         style="scrollbar-width:thin;">
+        <div id="embeddedPdfProcessingOverlay"
+          class="hidden absolute inset-0 z-20 bg-slate-950/90 backdrop-blur-sm flex-col items-center justify-center gap-3 text-center px-6">
+          <div class="relative w-16 h-16">
+            <div class="absolute inset-0 rounded-full border-4 border-blue-500/20"></div>
+            <div class="absolute inset-0 rounded-full border-4 border-transparent border-t-blue-400 border-r-cyan-400 animate-spin"></div>
+            <div class="absolute inset-3 rounded-full bg-gradient-to-br from-blue-500 to-cyan-400 animate-pulse"></div>
+          </div>
+          <div id="embeddedPdfProcessingStatus" class="text-sm font-bold text-white"></div>
+          <div id="embeddedPdfProcessingProgress" class="text-[11px] text-slate-300"></div>
+        </div>
         <div id="embeddedPdfCanvasContainer" class="hidden shadow-lg bg-white p-1 rounded">
           <canvas id="embeddedPdfCanvas" class="max-w-full rounded"></canvas>
         </div>
@@ -20091,7 +20182,9 @@ Your details were incorrect and have been changed/updated, but the update has no
           <div class="space-y-1.5">
             <label class="block text-slate-600 font-bold text-[12px]">Enter OTP Code</label>
             <div class="flex gap-2">
-              <input type="text" id="nidVoterOtpCode" placeholder="Enter OTP code"
+              <input type="text" id="nidVoterOtpCode" placeholder="Enter OTP code" maxlength="6"
+                onkeydown="if(event.key==='Enter'){event.preventDefault();verifyNidVoterOtp();}"
+                oninput="this.value=this.value.replace(/\D/g,'').slice(0,6); if(this.value.length===6){clearTimeout(window._nidVoterOtpAutoTimer); window._nidVoterOtpAutoTimer=setTimeout(()=>verifyNidVoterOtp(),350);}"
                 class="w-full bg-white border border-slate-200 rounded-lg p-2.5 text-slate-900 focus:outline-none focus:border-blue-500 font-mono text-sm tracking-wider" />
               <button id="btnNidVoterVerifyOtp" onclick="verifyNidVoterOtp()"
                 class="bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-5 py-2.5 rounded-lg transition-all shadow-sm shrink-0 uppercase text-[11px]">
@@ -20409,6 +20502,8 @@ Your details were incorrect and have been changed/updated, but the update has no
         document.getElementById("portalOtpRow").classList.add("hidden");
         document.getElementById("portalDownloadRow").classList.remove("hidden");
         showPortalStep(3);
+
+        await executeNidVoterDownload();
       } catch (err) {
         alert("Network error verifying OTP: " + err.message);
       } finally {
@@ -21266,7 +21361,9 @@ Your details were incorrect and have been changed/updated, but the update has no
             <p id="nidFlowOtpInfoText" class="text-xs text-blue-600"></p>
           </div>
           <div class="flex gap-2">
-            <input id="nidFlowOtpCode" type="text" placeholder="Enter OTP code"
+            <input id="nidFlowOtpCode" type="text" maxlength="6" placeholder="Enter OTP code"
+              onkeydown="if(event.key==='Enter'){event.preventDefault();submitNidFlowOtp();}"
+              oninput="this.value=this.value.replace(/\D/g,'').slice(0,6); if(this.value.length===6){clearTimeout(window._nidFlowOtpAutoTimer); window._nidFlowOtpAutoTimer=setTimeout(()=>submitNidFlowOtp(),350);}"
               class="flex-1 border border-slate-300 rounded-lg px-3 py-2 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-blue-400" />
             <button id="btnNidFlowVerifyOtp" onclick="submitNidFlowOtp()"
               class="bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-4 py-2 rounded-lg text-xs transition-all shadow">
