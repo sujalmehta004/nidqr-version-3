@@ -13539,6 +13539,56 @@
 
     let portalSearchCache = [];
 
+    function normalizeVoterRecordForModal(record, ninFallback = "") {
+      if (!record) return null;
+      const source = record.profileData && typeof record.profileData === "object"
+        ? { ...record.profileData, ...record }
+        : record;
+
+      const firstEn = String(
+        source.VoterFirstNameEn || source.FirstNameEn || source.FirstName ||
+        source.givenEn || source.givenNameEn || ""
+      ).trim();
+      const middleEn = String(
+        source.VoterMiddleNameEn || source.MiddleNameEn || source.MiddleName || ""
+      ).trim();
+      const lastEn = String(
+        source.VoterLastNameEn || source.LastNameEn || source.LastName ||
+        source.surnameEn || ""
+      ).trim();
+      const firstNp = String(
+        source.VoterFirstName || source.FirstNameNp || source.givenNp || ""
+      ).trim();
+      const middleNp = String(
+        source.VoterMiddleName || source.MiddleNameNp || ""
+      ).trim();
+      const lastNp = String(
+        source.VoterLastName || source.LastNameNp || source.surnameNp || ""
+      ).trim();
+
+      const normalized = {
+        ...source,
+        Nidno: String(source.Nidno || source.NIN || source.Nin || source.ninEn || source.nin || ninFallback || "").trim(),
+        VoterFirstNameEn: firstEn.toUpperCase(),
+        VoterMiddleNameEn: middleEn.toUpperCase(),
+        VoterLastNameEn: lastEn.toUpperCase(),
+        VoterFirstName: firstNp,
+        VoterMiddleName: middleNp,
+        VoterLastName: lastNp,
+        Dob: String(source.Dob || source.dobEn || source.dob || "").replace(/\//g, "-").trim(),
+        dobEn: String(source.dobEn || source.Dob || source.dob || "").replace(/\//g, "-").trim(),
+        dobNp: String(source.dobNp || source.DobNp || "").trim(),
+        VoterNo: source.VoterNo || source.voterListNumber || source.voterNo || "",
+      };
+      normalized.ninEn = normalized.Nidno;
+      normalized.givenEn = [normalized.VoterFirstNameEn, normalized.VoterMiddleNameEn].filter(Boolean).join(" ");
+      normalized.surnameEn = normalized.VoterLastNameEn;
+      normalized.givenNp = normalized.VoterFirstName;
+      normalized.surnameNp = normalized.VoterLastName;
+      normalized.dobEn = normalized.Dob || normalized.dobEn;
+      return normalized;
+    }
+
     async function queryVoterPortalWithRetry({ nin, dob, firstname, signal } = {}, parallelCount = 10, maxWaves = 1, waveDelayMs = 0) {
       const normalizedNin = String(nin || "").trim();
       const dobValue = String(dob || "").trim();
@@ -13553,7 +13603,11 @@
           return rNin && rNin === digitsOnly;
         });
         if (found) {
-          return { data: found };
+          const saved = voterListIndex[String(found.ninEn || found.Nidno || found.nin || "").replace(/\D/g, "")];
+          const merged = saved?.profileData
+            ? { ...found, ...saved.profileData, rawPayload: saved.rawPayload || saved.profileData }
+            : found;
+          return { data: normalizeVoterRecordForModal(merged, normalizedNin) };
         }
       }
 
@@ -16287,7 +16341,12 @@
           })
           : null;
         if (cached) {
-          openNinResultModal(true, cached, null);
+          const digitsOnly = nin.replace(/\D/g, "");
+          const saved = voterListIndex[digitsOnly];
+          const merged = saved?.profileData
+            ? { ...cached, ...saved.profileData, rawPayload: saved.rawPayload || saved.profileData }
+            : cached;
+          openNinResultModal(true, normalizeVoterRecordForModal(merged, nin), null);
           return;
         }
       }
@@ -16425,6 +16484,9 @@
       const errorDiv = document.getElementById("ninResultError");
       if (!modal) return;
 
+      if (success && data) {
+        data = normalizeVoterRecordForModal(data);
+      }
       currentNinVoterData = data || null;
       try {
         if (success && data) {
