@@ -5643,6 +5643,73 @@
     let cardFontWidth = 0;
     let cardBackgroundFit = "100% 100%";
 
+    const CARD_BG_DB = "nid-card-assets";
+    const CARD_BG_STORE = "backgrounds";
+
+    function openCardBackgroundDb() {
+      return new Promise((resolve, reject) => {
+        if (!("indexedDB" in window)) {
+          reject(new Error("IndexedDB is unavailable"));
+          return;
+        }
+        const request = indexedDB.open(CARD_BG_DB, 1);
+        request.onupgradeneeded = () => {
+          const db = request.result;
+          if (!db.objectStoreNames.contains(CARD_BG_STORE)) {
+            db.createObjectStore(CARD_BG_STORE);
+          }
+        };
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+      });
+    }
+
+    async function saveCardBackground(side, dataUrl) {
+      try {
+        const db = await openCardBackgroundDb();
+        await new Promise((resolve, reject) => {
+          const tx = db.transaction(CARD_BG_STORE, "readwrite");
+          tx.objectStore(CARD_BG_STORE).put(dataUrl, `nid_${side}_bg`);
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => reject(tx.error);
+        });
+        db.close();
+      } catch (_) {}
+
+      try {
+        localStorage.setItem(`nid_${side}_bg`, dataUrl);
+      } catch (_) {}
+    }
+
+    async function loadCardBackground(side) {
+      try {
+        const db = await openCardBackgroundDb();
+        const dataUrl = await new Promise((resolve, reject) => {
+          const tx = db.transaction(CARD_BG_STORE, "readonly");
+          const request = tx.objectStore(CARD_BG_STORE).get(`nid_${side}_bg`);
+          request.onsuccess = () => resolve(request.result || "");
+          request.onerror = () => reject(request.error);
+        });
+        db.close();
+        if (dataUrl) return dataUrl;
+      } catch (_) {}
+      return localStorage.getItem(`nid_${side}_bg`) || "";
+    }
+
+    async function removeCardBackground(side) {
+      try {
+        const db = await openCardBackgroundDb();
+        await new Promise((resolve, reject) => {
+          const tx = db.transaction(CARD_BG_STORE, "readwrite");
+          tx.objectStore(CARD_BG_STORE).delete(`nid_${side}_bg`);
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => reject(tx.error);
+        });
+        db.close();
+      } catch (_) {}
+      localStorage.removeItem(`nid_${side}_bg`);
+    }
+
     function loadSavedBordersAndBackgrounds() {
       // Load saved background fit
       cardBackgroundFit = localStorage.getItem("nid_bg_fit") || "100% 100%";
@@ -5670,6 +5737,28 @@
           updateFitStyle(backImg, cardBackgroundFit);
         }
       }
+
+      Promise.all([
+        loadCardBackground("front"),
+        loadCardBackground("back")
+      ]).then(([frontBg, backBg]) => {
+        if (frontBg) {
+          const frontImg = document.getElementById("cardFrontBgImg");
+          if (frontImg) {
+            frontImg.src = frontBg;
+            frontImg.classList.remove("hidden");
+            updateFitStyle(frontImg, cardBackgroundFit);
+          }
+        }
+        if (backBg) {
+          const backImg = document.getElementById("cardBackBgImg");
+          if (backImg) {
+            backImg.src = backBg;
+            backImg.classList.remove("hidden");
+            updateFitStyle(backImg, cardBackgroundFit);
+          }
+        }
+      });
 
       // Load saved border settings
       borderActive = localStorage.getItem("nid_border_active") === "true";
@@ -5736,8 +5825,8 @@
         backImg.src = "";
         backImg.classList.add("hidden");
       }
-      localStorage.removeItem("nid_front_bg");
-      localStorage.removeItem("nid_back_bg");
+      removeCardBackground("front");
+      removeCardBackground("back");
     }
 
     function updateBorderRadius(val) {
@@ -6496,7 +6585,7 @@
               frontImg.src = evt.target.result;
               frontImg.classList.remove("hidden");
               updateFitStyle(frontImg, cardBackgroundFit);
-              localStorage.setItem("nid_front_bg", evt.target.result);
+              saveCardBackground("front", evt.target.result);
             };
             reader.readAsDataURL(file);
           }
@@ -6513,7 +6602,7 @@
               backImg.src = evt.target.result;
               backImg.classList.remove("hidden");
               updateFitStyle(backImg, cardBackgroundFit);
-              localStorage.setItem("nid_back_bg", evt.target.result);
+              saveCardBackground("back", evt.target.result);
             };
             reader.readAsDataURL(file);
           }
@@ -12219,7 +12308,7 @@
               shouldRetry = false;
             } else {
               const errMsg = data.error || "Not found";
-              if (errMsg.includes("NID सर्भरबाट डेटा प्राप्त हुन सकेन") || errMsg.includes("NID सर्भर")) {
+              if (/NID सर्भरबाट डेटा प्राप्त हुन सकेन|NID प्रणालीको सर्भर व्यस्त भएको कारणले|सर्भर व्यस्त|NID सर्भर/i.test(errMsg)) {
                 // Server-side transient error — retry
                 attempt++;
                 rowObj.voterSearchState = `searching (retry ${attempt})`;
@@ -12303,7 +12392,7 @@
       const approvalText = (voterResult.data && (voterResult.data.ApprovalMessage || voterResult.data.Approvalmessage || voterResult.data.ApprovalMassage)) || "";
       const errMsg = String(voterResult.error || "");
       const isApproval = /स्वीकृत|मतदाता/i.test(approvalText || errMsg);
-      const isNotFound = /(no record found|data not found|not found|please verify nin)/i.test(errMsg);
+      const isNotFound = /(no record found|data not found|not found|please verify nin|विवरण\s*फेला\s*परेन|NIN.*जन्म मिति.*First Name)/i.test(errMsg);
 
       if (isApproval) {
         showCustomAlert('Approval Notice', 'NID activated', 'success');
@@ -13463,13 +13552,13 @@
           const rNin = String(r.ninEn || r.Nidno || r.nin || "").replace(/\D/g, "");
           return rNin && rNin === digitsOnly;
         });
-        if (found && (found.VoterNo || found.voterListNumber || found.voterNo)) {
+        if (found) {
           return { data: found };
         }
       }
 
       const body = JSON.stringify({ nin: normalizedNin, dob: dobValue, firstname: firstnameVal, parallelCount });
-      const TRANSIENT_RE = /NID सर्भरबाट डेटा प्राप्त हुन सकेन|NID सर्भर/i;
+      const TRANSIENT_RE = /NID सर्भरबाट डेटा प्राप्त हुन सकेन|NID प्रणालीको सर्भर व्यस्त भएको कारणले|सर्भर व्यस्त|NID सर्भर/i;
       let lastError = "Failed to query the official voter portal.";
 
       for (let wave = 1; wave <= maxWaves; wave++) {
@@ -16182,8 +16271,29 @@
         }
       }
 
-      if (!nin || !dobAd || !firstname) {
-        alert("Please fill all fields (NIN, DOB, and First Name).");
+      if (!nin) {
+        alert("Please enter NIN number.");
+        return;
+      }
+
+      // NIN-only lookup can be resolved from the loaded voter database.
+      if (!dobAd && !firstname) {
+        const digitsOnly = nin.replace(/\D/g, "");
+        const cached = Array.isArray(allCachedRecords)
+          ? allCachedRecords.find(r => {
+            if (!r) return false;
+            const rNin = String(r.ninEn || r.Nidno || r.nin || "").replace(/\D/g, "");
+            return rNin && rNin === digitsOnly;
+          })
+          : null;
+        if (cached) {
+          openNinResultModal(true, cached, null);
+          return;
+        }
+      }
+
+      if (!dobAd || !firstname) {
+        alert("Please fill NIN, DOB, and First Name. NIN-only search works only when the record is already available in the local voter database.");
         return;
       }
 
@@ -20003,7 +20113,7 @@ Your details were incorrect and have been changed/updated, but the update has no
 
       const parallelCount = 20; // send 10-20 parallel sessions to the backend
       const maxFrontendAttempts = 3; // retry whole-parallel attempts if portal returns transient server message
-      const portalServerErrorPhrase = "NID सर्भरबाट डेटा प्राप्त हुन सकेन";
+      const portalTransientErrorRe = /NID सर्भरबाट डेटा प्राप्त हुन सकेन|NID प्रणालीको सर्भर व्यस्त भएको कारणले|सर्भर व्यस्त|NID सर्भर/i;
       let attempt = 0;
       let lastError = null;
 
@@ -20029,7 +20139,7 @@ Your details were incorrect and have been changed/updated, but the update has no
               const errMsg = data.error || "Voter record not found for this NID.";
               lastError = errMsg;
               // If portal returned the transient server error, retry the whole parallel batch
-              if (String(errMsg).includes(portalServerErrorPhrase)) {
+              if (portalTransientErrorRe.test(String(errMsg))) {
                 if (attempt < maxFrontendAttempts) {
                   await new Promise((r) => setTimeout(r, 700 * attempt));
                   continue;

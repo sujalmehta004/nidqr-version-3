@@ -219,7 +219,10 @@ module.exports = async (req, res) => {
       if (anyJson) {
         step2Json = anyJson.json;
       } else {
-        return res.status(500).json({ error: "NID सर्भरबाट डेटा प्राप्त हुन सकेन। कृपया केही समयपछि पुनः प्रयास गर्नुहोस्।", details: results.slice(0,5) });
+        return res.status(500).json({
+          error: "NID प्रणालीको सर्भर व्यस्त भएको कारणले तपाईंको विवरण प्राप्त गर्न सकिएन। केही समय पश्चात पुनः प्रयास गर्नुहोस् वा नजिकैको प्रदेश/जिल्ला निर्वाचन कार्यालयमा गई आफ्नो नाम दर्ता गर्न सक्नुहनेछ ।",
+          details: results.slice(0,5)
+        });
       }
     }
 
@@ -392,11 +395,20 @@ module.exports = async (req, res) => {
       }
 
       // None of the fallbacks worked — return the original portal message to the caller (with a helpful hint)
-      return res.status(404).json({ error: step2Json.message || "Record not found or verification failed.", hint: "Tried direct NewEnrollment fetch, then alternate firstnames and direct dashboard fetch to force new enrollment" });
+      return res.status(404).json({
+        error: "विवरण फेला परेन। कृपया तपाईंको NIN, जन्म मिति र First Name पुनः जाँच गर्नुहोस्। (No record found. Please verify NIN, DOB, and First Name.)",
+        hint: "Tried direct NewEnrollment fetch, then alternate firstnames and direct dashboard fetch to force new enrollment"
+      });
     }
 
     if (!step2Json.data || step2Json.status !== 1) {
-      return res.status(404).json({ error: step2Json.message || "Record not found or verification failed." });
+      const portalMessage = typeof step2Json.message === "string" ? step2Json.message : "";
+      const isNotFound = /विवरण\s*फेला\s*परेन|No record found|Please verify NIN|NIN.*DOB.*First Name/i.test(portalMessage);
+      return res.status(404).json({
+        error: isNotFound
+          ? "विवरण फेला परेन। कृपया तपाईंको NIN, जन्म मिति र First Name पुनः जाँच गर्नुहोस्। (No record found. Please verify NIN, DOB, and First Name.)"
+          : portalMessage || "विवरण फेला परेन। कृपया तपाईंको NIN, जन्म मिति र First Name पुनः जाँच गर्नुहोस्। (No record found. Please verify NIN, DOB, and First Name.)"
+      });
     }
 
     // Step 3: GET NewEnrollment dashboard page
