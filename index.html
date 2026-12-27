@@ -2198,19 +2198,19 @@
                 <div id="cardFrontHeaderBlock"
                   class="text-center w-full mt-[2px] mb-[18px] space-y-0.5 pointer-events-none relative z-10"
                   style="color:#BD0912">
-                  <p class="c-text-10-5 leading-none pt-0.5 font-black"
+                  <p class="c-text-10 leading-none pt-0.5 font-black"
                     style="font-family:'Noto Serif Devanagari','Mukta',serif;color:#BD0912">
                     नेपाल सरकार
                   </p>
-                  <p class="c-text-8 uppercase tracking-tight leading-none"
+                  <p class="c-text-7-5 uppercase tracking-tight leading-none"
                     style="font-family:'Libre Baskerville','Georgia',serif;font-weight:900;color:#BD0912;text-shadow:0.25px 0 #BD0912">
                     GOVERNMENT OF NEPAL
                   </p>
-                  <p class="c-text-10-5 leading-none pt-0.5 font-black"
+                  <p class="c-text-10 leading-none pt-0.5 font-black"
                     style="font-family:'Noto Serif Devanagari','Mukta',sans-serif;color:#BD0912">
                     राष्ट्रिय परिचयपत्र
                   </p>
-                  <p class="c-text-7-5 uppercase tracking-widest leading-none"
+                  <p class="c-text-7 uppercase tracking-widest leading-none"
                     style="font-family:'Libre Baskerville','Georgia',serif;font-weight:900;color:#BD0912;text-shadow:0.25px 0 #BD0912">
                     NATIONAL IDENTITY CARD
                   </p>
@@ -2326,6 +2326,39 @@
               class="inline-flex items-center justify-center rounded-lg bg-gradient-to-r from-red-800 to-red-600 px-4 py-2 text-[11px] font-bold text-white shadow-sm transition-all hover:from-red-900 hover:to-red-700 gap-1.5">
               Save 4x6 Sheet with Heading
             </button>
+          </div>
+
+          <div class="mt-3 w-full max-w-[4in] rounded-xl border border-slate-200 bg-white p-3 shadow-sm">
+            <div class="mb-2 flex items-center justify-between">
+              <div>
+                <p class="text-[10px] font-bold uppercase tracking-wider text-slate-700">Card Data Settings</p>
+                <p class="mt-0.5 text-[9px] text-slate-400">Saved to database and restored after refresh</p>
+              </div>
+              <button type="button" onclick="saveConfigurationToDatabase()"
+                class="rounded-lg bg-slate-800 px-3 py-1.5 text-[10px] font-bold text-white hover:bg-slate-700">
+                Save Settings
+              </button>
+            </div>
+            <div class="grid grid-cols-2 gap-3">
+              <label class="space-y-1 text-[10px] font-semibold text-slate-600">
+                <span class="flex items-center justify-between">
+                  Data Font Size
+                  <span id="fontSizeVal" class="font-mono text-slate-800">100%</span>
+                </span>
+                <input id="cardFontSizeInput" type="range" min="70" max="140" step="1" value="100"
+                  oninput="updateFontSize(Number(this.value))"
+                  class="w-full accent-slate-700" />
+              </label>
+              <label class="space-y-1 text-[10px] font-semibold text-slate-600">
+                <span class="flex items-center justify-between">
+                  Line Gap
+                  <span id="verticalGapVal" class="font-mono text-slate-800">6px</span>
+                </span>
+                <input id="cardVerticalGapInput" type="range" min="0" max="18" step="1" value="6"
+                  oninput="updateVerticalGap(Number(this.value))"
+                  class="w-full accent-slate-700" />
+              </label>
+            </div>
           </div>
         </div>
 
@@ -13405,7 +13438,7 @@
           for (let pageNumber = 1; pageNumber <= pageCount; pageNumber++) {
             progress.innerText = `Rendering page ${pageNumber} of ${pageCount}...`;
             const page = await embeddedPdfDoc.getPage(pageNumber);
-            const viewport = page.getViewport({ scale: 2 });
+            const viewport = page.getViewport({ scale: 4.2 });
             const canvas = document.createElement("canvas");
             canvas.width = viewport.width;
             canvas.height = viewport.height;
@@ -13460,7 +13493,7 @@
     async function renderEmbeddedPageOne() {
       if (!embeddedPdfDoc) return;
       const page = await embeddedPdfDoc.getPage(1);
-      const viewport = page.getViewport({ scale: 1.5 });
+      const viewport = page.getViewport({ scale: 4.2 });
       const canvas = document.getElementById("embeddedPdfCanvas");
       const ctx = canvas.getContext("2d");
       canvas.width = viewport.width;
